@@ -1,0 +1,4 @@
+interface:
+  display_name: "Yii2 LDAP"
+  short_description: "Configure LDAP connections, synchronization and membership"
+  default_prompt: "Use $yii2-ldap to configure named read and write connections for a Yii2 application."

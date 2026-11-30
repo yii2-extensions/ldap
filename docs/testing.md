@@ -57,19 +57,19 @@ composer check-dependencies
 
 ## Mutation testing (Infection)
 
-Run mutation testing.
+Run mutation testing through the launcher described under [OpenLDAP directories](#openldap-directories). Without the
+directories the `openldap` group is skipped and the code only it reaches is not mutated.
 
 ```bash
-composer mutation
+bash tests/integration/run-openldap.sh composer mutation
 ```
 
-Run mutation testing with PHPStan static analysis enabled.
+Run mutation testing with PHPStan static analysis enabled. CI uses this variant and enforces the thresholds in
+`infection.json5`; some mutants are caught only by static analysis, so the plain command reports a lower score.
 
 ```bash
-composer mutation-static
+bash tests/integration/run-openldap.sh composer mutation-static
 ```
-
-Thresholds, thread count and memory options live in `infection.json5`. CI enforces the same thresholds.
 
 ## Repository quality checks
 
@@ -93,11 +93,52 @@ composer static
 
 ## Unit tests (PHPUnit)
 
-Run the full test suite.
+The test suite needs the PHP LDAP extension. Without a directory server it covers configuration, registry ownership,
+setup ordering and failure handling, and skips the `openldap` group. Install dependencies for one Yii release at a time
+and repeat with the other version to check compatibility.
 
 ```bash
+composer update --with yiisoft/yii2:2.0.55
 composer tests
 ```
+
+Use `22.0.x-dev` in place of `2.0.55` for the Yii 22 check. To generate a Clover report with PCOV or Xdebug, run:
+
+```bash
+composer tests -- --coverage-clover runtime/coverage.xml
+```
+
+## OpenLDAP directories
+
+The `openldap` group runs against real directories: login, distinct groups for the same username, multi-page
+synchronization, attribute mapping, single-value membership changes, read-only LDAP ACLs, service-credential handling
+and rejection of an untrusted certificate even when the process-wide TLS policy is permissive.
+
+Install the OpenLDAP server tools (`slapd` and `slapadd`) and OpenSSL. The launcher starts three temporary servers bound
+to loopback, generates a disposable CA and certificates, runs a command with the connection settings in its environment
+and cleans up on exit. It uses no existing directory or credentials. Run the whole suite with the directories available:
+
+```bash
+bash tests/integration/run-openldap.sh composer tests
+```
+
+Without a command it runs only the `openldap` group. With `--detach` it leaves the servers running and writes the
+settings to `GITHUB_ENV`, which is how the CI jobs share them with later steps.
+
+On systems that install OpenLDAP schemas outside `/etc/ldap/schema`, set `LDAP_SCHEMA_DIR`; Arch Linux uses
+`/etc/openldap/schema`. If MDB is a shared module, set `LDAP_MODULE_DIR` to the OpenLDAP module directory. To use
+alternate binaries or ports, set `SLAPD_BIN`, `SLAPADD_BIN`, `LDAP_TEST_PORT_A`, `LDAP_TEST_PORT_B` or
+`LDAP_TEST_PORT_C`.
+
+On Ubuntu runners `tests/integration/install-openldap.sh` installs `slapd` and allows the fixture directory in the
+packaged AppArmor profile when its local include is present. It does not disable the profile.
+
+## Deployment acceptance
+
+Before deployment, repeat these checks with non-privileged test accounts in your directory system. The tests above do
+not establish Active Directory interoperability. Verify your AD bind format, CA and hostname, plain LDAP refusal, and
+membership ACLs independently. Confirm that the application's failed logins cannot create a session and that monitoring
+does not capture credentials. Do not use production secrets for acceptance testing.
 
 ## Workflow security checks
 
