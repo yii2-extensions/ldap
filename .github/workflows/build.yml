@@ -17,9 +17,44 @@ permissions:
 
 jobs:
   phpunit:
+    name: PHPUnit tests with Yii ${{ matrix.yii }}.
+    strategy:
+      fail-fast: false
+      matrix:
+        yii: ["2.0.55", "22.0.x-dev"]
     uses: yii2-framework/actions/.github/workflows/phpunit.yml@1a1132f393d2572abaf9cc1fe75c5c86fce8c211 # v2.0.8
     with:
-      extensions: sodium
+      composer-command: require yiisoft/yii2:${{ matrix.yii }}
+      concurrency-group: phpunit-${{ matrix.yii }}-${{ github.workflow }}-${{ github.ref }}
+      extensions: ldap, sodium
       ignore-platform-reqs-php-version: "[8.6]"
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  openldap:
+    name: OpenLDAP integration with Yii ${{ matrix.yii }}.
+    strategy:
+      fail-fast: false
+      matrix:
+        yii: ["2.0.55", "22.0.x-dev"]
+    uses: yii2-framework/actions/.github/workflows/phpunit.yml@1a1132f393d2572abaf9cc1fe75c5c86fce8c211 # v2.0.8
+    with:
+      composer-command: require yiisoft/yii2:${{ matrix.yii }}
+      concurrency-group: openldap-${{ matrix.yii }}-${{ github.workflow }}-${{ github.ref }}
+      extensions: ldap, sodium
+      hook: |
+        sudo env DEBIAN_FRONTEND=noninteractive apt-get update -q
+        sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends slapd
+        profile=/etc/apparmor.d/usr.sbin.slapd
+        if [[ -f "$profile" && -r /sys/module/apparmor/parameters/enabled ]] \
+          && grep -qx Y /sys/module/apparmor/parameters/enabled \
+          && grep -q 'local/usr.sbin.slapd' "$profile"; then
+          sudo tee -a /etc/apparmor.d/local/usr.sbin.slapd >/dev/null <<'APPARMOR'
+        /tmp/yii2-ldap-fixture.*/ rw,
+        /tmp/yii2-ldap-fixture.*/** rwk,
+        APPARMOR
+          sudo apparmor_parser -r "$profile"
+        fi
+        LDAP_COVERAGE=1 LDAP_MODULE_DIR=/usr/lib/ldap bash tests/integration/run-openldap.sh
+      os: '["ubuntu-latest"]'
+      php-version: "[8.3, 8.4, 8.5]"

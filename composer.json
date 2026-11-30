@@ -1,22 +1,29 @@
 {
-    "name": "yii2-extensions/template",
-    "type": "library",
-    "description": "_____",
-    "homepage": "https://yii2-framework.github.io/docs/extensions/template/",
+    "name": "yii2-extensions/ldap",
+    "type": "yii2-extension",
+    "description": "Integrate Yii2 with LDAP for login, native models, user synchronization, and group membership management.",
+    "homepage": "https://github.com/yii2-extensions/ldap",
     "keywords": [
-        "_____"
+        "active directory",
+        "authentication",
+        "ldap",
+        "openldap",
+        "yii2"
     ],
     "license": "BSD-3-Clause",
     "support": {
-        "docs": "https://yii2-framework.github.io/docs/extensions/template/",
-        "issues": "https://github.com/yii2-extensions/template/issues",
-        "source": "https://github.com/yii2-extensions/template"
+        "docs": "https://github.com/yii2-extensions/ldap#documentation",
+        "issues": "https://github.com/yii2-extensions/ldap/issues",
+        "source": "https://github.com/yii2-extensions/ldap"
     },
     "minimum-stability": "stable",
     "prefer-stable": true,
     "require": {
-        "php": ">=8.3",
-        "yiisoft/yii2": "^22.0@dev"
+        "php": "~8.3.25 || >=8.4.12",
+        "ext-filter": "*",
+        "ext-ldap": "*",
+        "directorytree/ldaprecord": "^4.1.1",
+        "yiisoft/yii2": "~2.0.55 || ^22.0@dev"
     },
     "require-dev": {
         "infection/infection": "^0.35",
@@ -25,22 +32,25 @@
         "phpstan/extension-installer": "^1.4",
         "phpstan/phpstan-phpunit": "^2.0",
         "phpstan/phpstan-strict-rules": "^2.0.3",
-        "phpunit/phpunit": "^12.5",
+        "phpunit/phpunit": "^12.5.1",
         "yii2-extensions/phpstan": "^0.6"
     },
     "autoload": {
         "psr-4": {
-            "yii\\template\\": "src"
+            "yii2\\extensions\\ldap\\": "src"
         }
     },
     "autoload-dev": {
         "psr-4": {
-            "yii\\template\\tests\\": "tests"
+            "yii2\\extensions\\ldap\\tests\\": "tests"
         }
     },
     "extra": {
         "branch-alias": {
-            "dev-main": "1.0.x-dev"
+            "dev-main": "0.1.x-dev"
+        },
+        "skills": {
+            "source": "skills"
         }
     },
     "config": {
@@ -79,5 +89,11 @@
         "static": "Runs static analysis with PHPStan.",
         "tests": "Runs PHPUnit.",
         "zizmor": "Audits GitHub Actions workflows with zizmor."
-    }
+    },
+    "repositories": [
+        {
+            "type": "composer",
+            "url": "https://asset-packagist.org"
+        }
+    ]
 }

@@ -69,7 +69,8 @@ Run mutation testing with PHPStan static analysis enabled.
 composer mutation-static
 ```
 
-Thresholds, thread count and memory options live in `infection.json5`. CI enforces the same thresholds.
+Infection runs the unit suite, so it needs no directory server. Its score covers only code reached by those tests and is
+not evidence of native LDAP coverage. CI enforces the thresholds in `infection.json5`.
 
 ## Repository quality checks
 
@@ -93,11 +94,47 @@ composer static
 
 ## Unit tests (PHPUnit)
 
-Run the full test suite.
+The test suite needs the PHP LDAP extension and runs without a directory server. It covers configuration, separate
+transports, StartTLS setup ordering, invalid credentials, connection isolation, synchronization, and direct membership
+routing. Install dependencies for one Yii release at a time and repeat with the other version to check compatibility.
 
 ```bash
+composer update --with yiisoft/yii2:2.0.55
 composer tests
 ```
+
+Use `22.0.x-dev` in place of `2.0.55` for the Yii 22 check. To generate a Clover report with PCOV or Xdebug, run:
+
+```bash
+composer tests -- --coverage-clover runtime/coverage.xml
+```
+
+## OpenLDAP integration
+
+Install OpenLDAP server tools (`slapd` and `slapadd`) and OpenSSL, then run:
+
+```bash
+bash tests/integration/run-openldap.sh
+```
+
+The script creates two temporary servers bound to loopback, generates a disposable CA and certificates, and cleans up on
+exit. It verifies login, distinct groups for the same username, multi-page synchronization, attribute mapping,
+single-value membership changes, read-only LDAP ACLs, and rejection of an untrusted certificate even when the
+process-wide TLS policy is permissive. It uses no existing directory or credentials.
+
+On systems that install OpenLDAP schemas outside `/etc/ldap/schema`, set `LDAP_SCHEMA_DIR`. If MDB is a shared module,
+set `LDAP_MODULE_DIR` to the OpenLDAP module directory. To use alternate binaries or ports, set `SLAPD_BIN`,
+`SLAPADD_BIN`, `LDAP_TEST_PORT_A` or `LDAP_TEST_PORT_B`. Set `LDAP_COVERAGE=1` when using a coverage driver.
+
+The hosted Ubuntu job allows the fixture directory in the packaged AppArmor profile when its local include is present.
+It does not disable the profile.
+
+## Deployment acceptance
+
+Before deployment, repeat these checks with non-privileged test accounts in your directory system. The tests above do
+not establish Active Directory interoperability. Verify your AD bind format, CA and hostname, plain LDAP refusal, and
+membership ACLs independently. Confirm that the application's failed logins cannot create a session and that monitoring
+does not capture credentials. Do not use production secrets for acceptance testing.
 
 ## Workflow security checks
 
