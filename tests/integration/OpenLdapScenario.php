@@ -129,8 +129,10 @@ final class OpenLdapScenario extends TestCase
         );
 
         self::assertTrue(
-            $verifier->verify("uid=alex,{$first}",
-            'user&amp;fixture'),
+            $verifier->verify(
+                "uid=alex,{$first}",
+                'user&amp;fixture'
+            ),
             'The exact encoded-looking password should work.',
         );
         self::assertFalse(

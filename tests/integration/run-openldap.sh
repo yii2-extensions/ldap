@@ -13,11 +13,11 @@ work="$(mktemp -d /tmp/yii2-ldap-fixture.XXXXXXXX)"
 pids=()
 
 cleanup() {
-  if (("${#pids[@]}" > 0)); then
-    kill "${pids[@]}" 2>/dev/null || true
-    wait "${pids[@]}" 2>/dev/null || true
-  fi
-  rm -rf -- "$work"
+    if (("${#pids[@]}" > 0)); then
+        kill "${pids[@]}" 2>/dev/null || true
+        wait "${pids[@]}" 2>/dev/null || true
+    fi
+    rm -rf -- "$work"
 }
 
 trap cleanup EXIT
@@ -27,23 +27,23 @@ trap 'exit 143' TERM
 # Disposable credentials, database, and CA. Neither listener is reachable from the LAN.
 ulimit -n 1024
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Yii2 LDAP fixture CA' \
-  -keyout "$work/ca.key" -out "$work/ca.pem" >"$work/openssl.log" 2>&1
+    -keyout "$work/ca.key" -out "$work/ca.pem" >"$work/openssl.log" 2>&1
 openssl req -newkey rsa:2048 -nodes -subj '/CN=localhost' -keyout "$work/host.key" \
-  -out "$work/host.csr" >>"$work/openssl.log" 2>&1
+    -out "$work/host.csr" >>"$work/openssl.log" 2>&1
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Untrusted fixture CA' \
-  -keyout "$work/untrusted.key" -out "$work/untrusted.pem" >>"$work/openssl.log" 2>&1
+    -keyout "$work/untrusted.key" -out "$work/untrusted.pem" >>"$work/openssl.log" 2>&1
 printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' >"$work/host.ext"
 openssl x509 -req -in "$work/host.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" -CAcreateserial \
-  -days 1 -extfile "$work/host.ext" -out "$work/host.pem" >>"$work/openssl.log" 2>&1
+    -days 1 -extfile "$work/host.ext" -out "$work/host.pem" >>"$work/openssl.log" 2>&1
 
 start_directory() {
-  local name="$1" port="$2" team="$3" base="dc=$1,dc=test"
-  mkdir "$work/$name"
-  {
-    if [[ -n "${LDAP_MODULE_DIR:-}" ]]; then
-      printf 'modulepath %s\nmoduleload back_mdb\n' "$LDAP_MODULE_DIR"
-    fi
-    cat <<EOF
+    local name="$1" port="$2" team="$3" base="dc=$1,dc=test"
+    mkdir "$work/$name"
+    {
+        if [[ -n "${LDAP_MODULE_DIR:-}" ]]; then
+            printf 'modulepath %s\nmoduleload back_mdb\n' "$LDAP_MODULE_DIR"
+        fi
+        cat <<EOF
 include $schema/core.schema
 include $schema/cosine.schema
 include $schema/inetorgperson.schema
@@ -60,21 +60,21 @@ rootdn "cn=fixture,$base"
 rootpw fixture-admin
 directory $work/$name
 access to attrs=userPassword
-  by anonymous auth
-  by self auth
-  by * none
+    by anonymous auth
+    by self auth
+    by * none
 access to attrs=uniqueMember
-  by dn.exact="cn=writer,$base" write
-  by dn.exact="cn=reader,$base" read
-  by * none
+    by dn.exact="cn=writer,$base" write
+    by dn.exact="cn=reader,$base" read
+    by * none
 access to *
-  by dn.exact="cn=writer,$base" read
-  by dn.exact="cn=reader,$base" read
-  by * none
+    by dn.exact="cn=writer,$base" read
+    by dn.exact="cn=reader,$base" read
+    by * none
 EOF
-  } >"$work/$name.conf"
+    } >"$work/$name.conf"
 
-  cat >"$work/$name.ldif" <<EOF
+    cat >"$work/$name.ldif" <<EOF
 dn: $base
 objectClass: top
 objectClass: dcObject
@@ -114,35 +114,35 @@ cn: $team
 uniqueMember: uid=alex,$base
 EOF
 
-  "$slapadd" -f "$work/$name.conf" -l "$work/$name.ldif"
-  "$slapd" -f "$work/$name.conf" -h "ldap://127.0.0.1:$port" -d 0 >"$work/$name.log" 2>&1 &
-  pids+=("$!")
+    "$slapadd" -f "$work/$name.conf" -l "$work/$name.ldif"
+    "$slapd" -f "$work/$name.conf" -h "ldap://127.0.0.1:$port" -d 0 >"$work/$name.log" 2>&1 &
+    pids+=("$!")
 }
 
 start_directory first "$port_a" operators
 start_directory second "$port_b" auditors
 
 for port in "$port_a" "$port_b"; do
-  ready=false
-  for _ in {1..50}; do
-    if (echo >/dev/tcp/127.0.0.1/"$port") 2>/dev/null; then
-      ready=true
-      break
+    ready=false
+    for _ in {1..50}; do
+        if (echo >/dev/tcp/127.0.0.1/"$port") 2>/dev/null; then
+            ready=true
+            break
+        fi
+        sleep 0.1
+    done
+    if [[ "$ready" != true ]]; then
+        cat "$work/first.log" "$work/second.log" >&2
+        exit 1
     fi
-    sleep 0.1
-  done
-  if [[ "$ready" != true ]]; then
-    cat "$work/first.log" "$work/second.log" >&2
-    exit 1
-  fi
 done
 
 coverage=()
 if [[ "${LDAP_COVERAGE:-0}" == 1 ]]; then
-  coverage+=(--coverage-text)
+    coverage+=(--coverage-text)
 fi
 
 LDAPTLS_CACERT="$work/ca.pem" LDAPTLS_REQCERT=never LDAP_TEST_PORT_A="$port_a" LDAP_TEST_PORT_B="$port_b" \
-  "$php_bin" "$root/vendor/bin/phpunit" "${coverage[@]}" --filter 'testLoginNative|testIncompletePaged|testMissingResponseControl|testRejectedService' "$root/tests/integration/OpenLdapScenario.php"
+    "$php_bin" "$root/vendor/bin/phpunit" "${coverage[@]}" --filter 'testLoginNative|testIncompletePaged|testMissingResponseControl|testRejectedService' "$root/tests/integration/OpenLdapScenario.php"
 LDAPTLS_CACERT="$work/untrusted.pem" LDAPTLS_REQCERT=never LDAP_TEST_PORT_A="$port_a" \
-  "$php_bin" "$root/vendor/bin/phpunit" "${coverage[@]}" --filter 'testRejectsUntrusted' "$root/tests/integration/OpenLdapScenario.php"
+    "$php_bin" "$root/vendor/bin/phpunit" "${coverage[@]}" --filter 'testRejectsUntrusted' "$root/tests/integration/OpenLdapScenario.php"
