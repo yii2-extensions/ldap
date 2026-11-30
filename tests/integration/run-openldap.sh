@@ -9,6 +9,7 @@ slapadd="${SLAPADD_BIN:-slapadd}"
 php_bin="${PHP_BIN:-php}"
 port_a="${LDAP_TEST_PORT_A:-13891}"
 port_b="${LDAP_TEST_PORT_B:-13892}"
+port_c="${LDAP_TEST_PORT_C:-13893}"
 work="$(mktemp -d /tmp/yii2-ldap-fixture.XXXXXXXX)"
 pids=()
 
@@ -24,7 +25,7 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# Disposable credentials, database, and CA. Neither listener is reachable from the LAN.
+# Disposable credentials, databases, and CAs. No listener is reachable from the LAN.
 ulimit -n 1024
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Yii2 LDAP fixture CA' \
     -keyout "$work/ca.key" -out "$work/ca.pem" >"$work/openssl.log" 2>&1
@@ -35,9 +36,14 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=Untrusted fixture C
 printf 'subjectAltName=DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n' >"$work/host.ext"
 openssl x509 -req -in "$work/host.csr" -CA "$work/ca.pem" -CAkey "$work/ca.key" -CAcreateserial \
     -days 1 -extfile "$work/host.ext" -out "$work/host.pem" >>"$work/openssl.log" 2>&1
+# Same names as the trusted certificate, issued by a CA the client does not trust.
+openssl req -newkey rsa:2048 -nodes -subj '/CN=localhost' -keyout "$work/rogue.key" \
+    -out "$work/rogue.csr" >>"$work/openssl.log" 2>&1
+openssl x509 -req -in "$work/rogue.csr" -CA "$work/untrusted.pem" -CAkey "$work/untrusted.key" -CAcreateserial \
+    -days 1 -extfile "$work/host.ext" -out "$work/rogue.pem" >>"$work/openssl.log" 2>&1
 
 start_directory() {
-    local name="$1" port="$2" team="$3" base="dc=$1,dc=test"
+    local name="$1" port="$2" team="$3" cert="${4:-host}" base="dc=$1,dc=test"
     mkdir "$work/$name"
     {
         if [[ -n "${LDAP_MODULE_DIR:-}" ]]; then
@@ -49,8 +55,8 @@ include $schema/cosine.schema
 include $schema/inetorgperson.schema
 pidfile $work/$name.pid
 argsfile $work/$name.args
-TLSCertificateFile $work/host.pem
-TLSCertificateKeyFile $work/host.key
+TLSCertificateFile $work/$cert.pem
+TLSCertificateKeyFile $work/$cert.key
 TLSCACertificateFile $work/ca.pem
 threads 2
 database mdb
@@ -121,8 +127,9 @@ EOF
 
 start_directory first "$port_a" operators
 start_directory second "$port_b" auditors
+start_directory third "$port_c" visitors rogue
 
-for port in "$port_a" "$port_b"; do
+for port in "$port_a" "$port_b" "$port_c"; do
     ready=false
     for _ in {1..50}; do
         if (echo >/dev/tcp/127.0.0.1/"$port") 2>/dev/null; then
@@ -132,17 +139,26 @@ for port in "$port_a" "$port_b"; do
         sleep 0.1
     done
     if [[ "$ready" != true ]]; then
-        cat "$work/first.log" "$work/second.log" >&2
+        cat "$work/first.log" "$work/second.log" "$work/third.log" >&2
         exit 1
     fi
 done
 
-coverage=()
-if [[ "${LDAP_COVERAGE:-0}" == 1 ]]; then
-    coverage+=(--coverage-text)
+export LDAPTLS_CACERT="$work/ca.pem" LDAPTLS_REQCERT=never
+export LDAP_TEST_PORT_A="$port_a" LDAP_TEST_PORT_B="$port_b" LDAP_TEST_PORT_C="$port_c"
+
+if [[ "${1:-}" == --detach ]]; then
+    # Leaves the directories running for the later steps of a CI job; the runner ends them with the job.
+    trap - EXIT
+    disown -a
+    for name in LDAPTLS_CACERT LDAPTLS_REQCERT LDAP_TEST_PORT_A LDAP_TEST_PORT_B LDAP_TEST_PORT_C; do
+        printf '%s=%s\n' "$name" "${!name}" >>"${GITHUB_ENV:-/dev/stdout}"
+    done
+    exit 0
 fi
 
-LDAPTLS_CACERT="$work/ca.pem" LDAPTLS_REQCERT=never LDAP_TEST_PORT_A="$port_a" LDAP_TEST_PORT_B="$port_b" \
-    "$php_bin" "$root/vendor/bin/phpunit" "${coverage[@]}" --filter 'testLoginNative|testIncompletePaged|testMissingResponseControl|testRejectedService' "$root/tests/integration/OpenLdapScenario.php"
-LDAPTLS_CACERT="$work/untrusted.pem" LDAPTLS_REQCERT=never LDAP_TEST_PORT_A="$port_a" \
-    "$php_bin" "$root/vendor/bin/phpunit" "${coverage[@]}" --filter 'testRejectsUntrusted' "$root/tests/integration/OpenLdapScenario.php"
+if (($# == 0)); then
+    set -- "$php_bin" "$root/vendor/bin/phpunit" --group openldap
+fi
+
+"$@"

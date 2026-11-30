@@ -39,8 +39,10 @@ return [
 ```
 
 Set both secrets before starting the application. Each entry accepts optional `port` (389) and `timeout` (5 seconds).
-Add another named entry for a different directory. Both read and write connections use verified StartTLS; use the same
-client trust configuration as for password verification. Never put service-account credentials in source control.
+`timeout` bounds the network connection and the wait for each directory reply, so raise it for a directory whose
+searches take longer. Add another named entry for a different directory. Both read and write connections use verified
+StartTLS; use the same client trust configuration as for password verification. Never put service-account credentials in
+source control.
 
 Set `port` and `timeout` as integers. `writable` defaults to `false` and must be a boolean. It controls the extension's
 membership and sync methods; it does not revoke native LdapRecord write methods. Enforce least privilege with directory

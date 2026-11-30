@@ -13,12 +13,11 @@ use yii2\extensions\ldap\{DirectoryConnection, DirectoryUnavailableException, Pa
 use yii2\extensions\ldap\exception\Message;
 use yii2\extensions\ldap\tests\Support\RecordingVerifier;
 
-use function ldap_connect;
-use function ldap_unbind;
-
+use const LDAP_CONTROL_PAGEDRESULTS;
 use const LDAP_OPT_NETWORK_TIMEOUT;
 use const LDAP_OPT_PROTOCOL_VERSION;
 use const LDAP_OPT_REFERRALS;
+use const LDAP_OPT_SERVER_CONTROLS;
 use const LDAP_OPT_TIMEOUT;
 use const LDAP_OPT_X_TLS_DEMAND;
 use const LDAP_OPT_X_TLS_REQUIRE_CERT;
@@ -84,34 +83,93 @@ final class PasswordVerifierTest extends TestCase
         );
     }
 
-    #[TestWith([false, true])]
-    #[TestWith([true, false])]
-    public function testNativeTransportRequiresBothAHandleAndTls(bool $secure, bool $hasHandle): void
+    public function testNativeTransportAcceptsOptionsTheClientInstalls(): void
     {
-        // ldap_connect() only allocates a handle; close it before supplying it to the test double.
-        $handle = ldap_connect('ldap://directory.example.test');
+        $connection = new DirectoryConnection();
 
-        self::assertNotFalse(
-            $handle,
+        $connection->connect('127.0.0.1', 1);
+
+        self::assertTrue(
+            $connection->setOption(LDAP_OPT_PROTOCOL_VERSION, 3),
+            'An installed option should be reported as set.',
+        );
+        self::assertTrue(
+            $connection->setOption(
+                LDAP_OPT_SERVER_CONTROLS,
+                [['oid' => LDAP_CONTROL_PAGEDRESULTS, 'value' => ['size' => 1]]],
+            ),
+            'Installed server controls should be reported as set.',
+        );
+    }
+
+    #[TestWith(['', 'password'])]
+    #[TestWith(['uid=reader,dc=example', ''])]
+    #[TestWith(["uid=reader\0,dc=example", 'password'])]
+    #[TestWith(['uid=reader,dc=example', "pass\0word"])]
+    public function testNativeTransportRejectsUnusableCredentialsWithoutBinding(
+        string $principal,
+        string $password,
+    ): void {
+        self::assertSame(
+            49,
+            self::secureLoopbackTransport()->bindResultCode($principal, $password),
+            'Empty or NUL-containing credentials should be reported as invalid without reaching the LDAP client.',
+        );
+    }
+
+    public function testNativeTransportReportsARejectedOptionWithoutFailing(): void
+    {
+        $connection = new DirectoryConnection();
+
+        $connection->connect('127.0.0.1', 1);
+
+        self::assertFalse(
+            @$connection->setOption(LDAP_OPT_PROTOCOL_VERSION, 99),
+            'Only server controls that cannot be installed should stop the operation.',
+        );
+    }
+
+    public function testNativeTransportSendsUsableCredentialsToTheDirectory(): void
+    {
+        $this->expectException(DirectoryUnavailableException::class);
+
+        // Nothing listens on the loopback port, so reaching the LDAP client is observable as a failed bind.
+        self::secureLoopbackTransport()->bindResultCode('uid=reader,dc=example', 'password');
+    }
+
+    public function testReconnectingDiscardsThePreviousTlsState(): void
+    {
+        $connection = new class extends DirectoryConnection {
+            public function markSecure(): void
+            {
+                $this->secure = true;
+            }
+        };
+
+        self::assertTrue(
+            $connection->connect('directory.example.test'),
             'A local LDAP handle should be allocated without opening a socket.',
         );
+        self::assertSame(
+            'ldap://directory.example.test:389',
+            $connection->getHost(),
+            'Use the default LDAP port when none is supplied.',
+        );
 
-        ldap_unbind($handle);
+        $connection->markSecure();
 
-        $connection = self::getStubBuilder(DirectoryConnection::class)
-            ->onlyMethods(['getConnection', 'isSecure'])
-            ->getStub();
-
-        $connection
-            ->method('isSecure')
-            ->willReturn($secure);
-        $connection
-            ->method('getConnection')
-            ->willReturn($hasHandle ? $handle : null);
+        self::assertTrue(
+            $connection->connect('directory.example.test'),
+            'Reconnecting should allocate a new handle.',
+        );
+        self::assertFalse(
+            $connection->isSecure(),
+            'A new handle must not inherit the TLS state of the previous one.',
+        );
 
         $this->expectException(DirectoryUnavailableException::class);
 
-        $connection->bindResultCode('', '');
+        $connection->bind('cn=reader,dc=example', 'password');
     }
 
     public function testRegistersAsYiiComponent(): void
@@ -318,10 +376,21 @@ final class PasswordVerifierTest extends TestCase
         }
     }
 
-    public function testUnconnectedNativeTransportCannotBind(): void
+    /**
+     * Returns a transport flagged as secured whose handle points at a closed loopback port.
+     */
+    private static function secureLoopbackTransport(): DirectoryConnection
     {
-        $this->expectException(DirectoryUnavailableException::class);
+        $connection = new class extends DirectoryConnection {
+            public function markSecure(): void
+            {
+                $this->secure = true;
+            }
+        };
 
-        (new DirectoryConnection())->bindResultCode('uid=reader,dc=example', 'sample');
+        $connection->connect('127.0.0.1', 1);
+        $connection->markSecure();
+
+        return $connection;
     }
 }

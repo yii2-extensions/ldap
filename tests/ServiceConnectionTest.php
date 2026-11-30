@@ -9,12 +9,13 @@ use LdapRecord\{LdapInterface, LdapResultResponse};
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
-use yii2\extensions\ldap\{DirectoryConnection,DirectoryUnavailableException, ServiceConnection};
+use yii2\extensions\ldap\{DirectoryUnavailableException, ServiceConnection};
 use yii2\extensions\ldap\exception\Message;
 
 use const LDAP_OPT_NETWORK_TIMEOUT;
 use const LDAP_OPT_PROTOCOL_VERSION;
 use const LDAP_OPT_REFERRALS;
+use const LDAP_OPT_TIMEOUT;
 use const LDAP_OPT_X_TLS_DEMAND;
 use const LDAP_OPT_X_TLS_REQUIRE_CERT;
 
@@ -23,6 +24,29 @@ use const LDAP_OPT_X_TLS_REQUIRE_CERT;
  */
 final class ServiceConnectionTest extends TestCase
 {
+    public function testConnectingWithoutArgumentsBindsTheConfiguredServiceAccount(): void
+    {
+        $ldap = $this->createMock(LdapInterface::class);
+
+        $ldap
+            ->method('isSecure')
+            ->willReturn(true);
+        $ldap
+            ->expects(self::once())
+            ->method('bind')
+            ->with('cn=reader,dc=example', 'fixture')
+            ->willReturn(new LdapResultResponse());
+
+        $connection = new ServiceConnection(
+            [
+                'username' => 'cn=reader,dc=example',
+                'password' => 'fixture',
+            ],
+            $ldap,
+        );
+
+        $connection->connect();
+    }
     public function testExplicitBindUsesOnlyTheSuppliedCredentialsAndFiresSuccessEvents(): void
     {
         $ldap = $this->createMock(LdapInterface::class);
@@ -33,7 +57,7 @@ final class ServiceConnectionTest extends TestCase
         $ldap
             ->expects(self::once())
             ->method('bind')
-            ->with('cn=explicit,dc=example', null)
+            ->with('cn=explicit,dc=example', 'explicit-secret')
             ->willReturn(new LdapResultResponse());
         $ldap
             ->expects(self::never())
@@ -61,7 +85,7 @@ final class ServiceConnectionTest extends TestCase
         );
 
         $connection->setDispatcher($dispatcher);
-        $connection->connect('cn=explicit,dc=example');
+        $connection->connect('cn=explicit,dc=example', 'explicit-secret');
 
         self::assertSame(
             [Connecting::class, Connected::class],
@@ -70,7 +94,7 @@ final class ServiceConnectionTest extends TestCase
         );
     }
 
-    public function testFailedServiceBindClosesTransportWithoutRunningAnOperation(): void
+    public function testExplicitUsernameWithoutPasswordNeverUsesTheConfiguredCredentials(): void
     {
         $ldap = $this->createMock(LdapInterface::class);
 
@@ -78,16 +102,10 @@ final class ServiceConnectionTest extends TestCase
             ->method('isSecure')
             ->willReturn(true);
         $ldap
-            ->method('getLastError')
-            ->willReturn('Invalid credentials');
-        $ldap
-            ->method('errNo')
-            ->willReturn(49);
-        $ldap
             ->expects(self::once())
             ->method('bind')
-            ->with('cn=reader,dc=example', 'fixture')
-            ->willReturn(new LdapResultResponse(errorCode: 49));
+            ->with('cn=explicit,dc=example', null)
+            ->willThrowException(new DirectoryUnavailableException());
         $ldap
             ->expects(self::once())
             ->method('close')
@@ -103,13 +121,7 @@ final class ServiceConnectionTest extends TestCase
 
         $this->expectException(DirectoryUnavailableException::class);
 
-        $connection->run(
-            static function (): void {
-                self::fail(
-                    'A rejected service bind must stop the operation.',
-                );
-            },
-        );
+        $connection->connect('cn=explicit,dc=example');
     }
     #[TestWith(['connect'])]
     #[TestWith(['option'])]
@@ -168,7 +180,7 @@ final class ServiceConnectionTest extends TestCase
         $options = [];
 
         $ldap
-            ->expects(self::exactly(4))
+            ->expects(self::exactly(5))
             ->method('setOption')
             ->willReturnCallback(
                 static function (int $key, mixed $value) use (&$options): bool {
@@ -186,6 +198,7 @@ final class ServiceConnectionTest extends TestCase
                         [
                             LDAP_OPT_PROTOCOL_VERSION => 3,
                             LDAP_OPT_NETWORK_TIMEOUT => 4,
+                            LDAP_OPT_TIMEOUT => 4,
                             LDAP_OPT_REFERRALS => 0,
                             LDAP_OPT_X_TLS_REQUIRE_CERT => LDAP_OPT_X_TLS_DEMAND,
                         ],
@@ -212,10 +225,14 @@ final class ServiceConnectionTest extends TestCase
         );
     }
 
-    public function testTransportRejectsAnUnsecuredServiceBind(): void
+    public function testQueryIsScopedToTheConfiguredBaseDn(): void
     {
-        $this->expectException(DirectoryUnavailableException::class);
+        $connection = new ServiceConnection(['base_dn' => 'dc=example']);
 
-        (new DirectoryConnection())->bind('cn=reader,dc=example', 'password');
+        self::assertSame(
+            'dc=example',
+            $connection->query()->getBaseDn(),
+            'Queries must start at the configured base DN.',
+        );
     }
 }

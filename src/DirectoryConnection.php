@@ -70,13 +70,13 @@ class DirectoryConnection extends Ldap
      *
      * @throws DirectoryUnavailableException when StartTLS has not completed, or the result cannot be obtained.
      *
-     * @return int LDAP result code; empty credentials are treated as invalid credentials (49).
+     * @return int LDAP result code; empty or NUL-containing credentials are treated as invalid credentials (49).
      */
     public function bindResultCode(#[SensitiveParameter] string $principal, #[SensitiveParameter] string $password): int
     {
         $handle = $this->secureHandle();
 
-        if ($principal === '' || $password === '') {
+        if ($principal === '' || $password === '' || str_contains($principal, "\0") || str_contains($password, "\0")) {
             return 49;
         }
 
@@ -89,6 +89,22 @@ class DirectoryConnection extends Ldap
         }
 
         return $response->errorCode;
+    }
+
+    /**
+     * Opens a new handle after discarding the previous one, so its TLS state never carries over.
+     *
+     * @param array<array-key, mixed>|string $hosts Directory host or hosts.
+     * @param int $port Directory port.
+     * @param string|null $protocol URI scheme prefix, or `null` for the transport default.
+     *
+     * @return bool Whether a handle was allocated.
+     */
+    public function connect(array|string $hosts = [], int $port = 389, string|null $protocol = null): bool
+    {
+        $this->close();
+
+        return parent::connect($hosts, $port, $protocol);
     }
 
     /**

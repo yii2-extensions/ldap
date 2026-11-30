@@ -53,8 +53,6 @@ final class ServiceQuery extends Builder
             || $response->failed()
             || (!is_array($value) || !is_string($value['cookie'] ?? null))
         ) {
-            $ldap->freeResult($result);
-
             throw new DirectoryUnavailableException();
         }
 

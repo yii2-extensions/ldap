@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace yii2\extensions\ldap\tests\Support;
 
 use LogicException;
+use Override;
 use yii2\extensions\ldap\DirectoryConnection;
 use yii2\extensions\ldap\PasswordVerifier;
 
@@ -22,6 +23,7 @@ final class RecordingVerifier extends PasswordVerifier
      */
     public array $connections = [];
 
+    #[Override]
     protected function newConnection(): DirectoryConnection
     {
         ++$this->attempts;

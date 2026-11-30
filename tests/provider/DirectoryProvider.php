@@ -30,6 +30,7 @@ final class DirectoryProvider
             'user is not persisted' => ['not-persisted'],
             'user model resolves to another connection' => ['divergent-user-model'],
             'user uses the Active Directory schema with an OpenLDAP group' => ['schema'],
+            'write connection name was removed from the registry' => ['removed'],
             'write connection name was replaced in the registry' => ['replaced'],
         ];
     }

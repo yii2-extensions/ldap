@@ -43,18 +43,9 @@ jobs:
       concurrency-group: openldap-${{ matrix.yii }}-${{ github.workflow }}-${{ github.ref }}
       extensions: ldap, sodium
       hook: |
-        sudo env DEBIAN_FRONTEND=noninteractive apt-get update -q
-        sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends slapd
-        profile=/etc/apparmor.d/usr.sbin.slapd
-        if [[ -f "$profile" && -r /sys/module/apparmor/parameters/enabled ]] \
-          && grep -qx Y /sys/module/apparmor/parameters/enabled \
-          && grep -q 'local/usr.sbin.slapd' "$profile"; then
-          sudo tee -a /etc/apparmor.d/local/usr.sbin.slapd >/dev/null <<'APPARMOR'
-        /tmp/yii2-ldap-fixture.*/ rw,
-        /tmp/yii2-ldap-fixture.*/** rwk,
-        APPARMOR
-          sudo apparmor_parser -r "$profile"
-        fi
-        LDAP_COVERAGE=1 LDAP_MODULE_DIR=/usr/lib/ldap bash tests/integration/run-openldap.sh
+        bash tests/integration/install-openldap.sh
+        LDAP_MODULE_DIR=/usr/lib/ldap bash tests/integration/run-openldap.sh --detach
       os: '["ubuntu-latest"]'
       php-version: "[8.3, 8.4, 8.5]"
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}

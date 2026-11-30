@@ -57,20 +57,19 @@ composer check-dependencies
 
 ## Mutation testing (Infection)
 
-Run mutation testing.
+Run mutation testing through the launcher described under [OpenLDAP directories](#openldap-directories). Without the
+directories the `openldap` group is skipped and the code only it reaches is not mutated.
 
 ```bash
-composer mutation
+bash tests/integration/run-openldap.sh composer mutation
 ```
 
-Run mutation testing with PHPStan static analysis enabled.
+Run mutation testing with PHPStan static analysis enabled. CI uses this variant and enforces the thresholds in
+`infection.json5`; some mutants are caught only by static analysis, so the plain command reports a lower score.
 
 ```bash
-composer mutation-static
+bash tests/integration/run-openldap.sh composer mutation-static
 ```
-
-Infection runs the unit suite, so it needs no directory server. Its score covers only code reached by those tests and is
-not evidence of native LDAP coverage. CI enforces the thresholds in `infection.json5`.
 
 ## Repository quality checks
 
@@ -94,9 +93,9 @@ composer static
 
 ## Unit tests (PHPUnit)
 
-The test suite needs the PHP LDAP extension and runs without a directory server. It covers configuration, separate
-transports, StartTLS setup ordering, invalid credentials, connection isolation, synchronization, and direct membership
-routing. Install dependencies for one Yii release at a time and repeat with the other version to check compatibility.
+The test suite needs the PHP LDAP extension. Without a directory server it covers configuration, registry ownership,
+setup ordering and failure handling, and skips the `openldap` group. Install dependencies for one Yii release at a time
+and repeat with the other version to check compatibility.
 
 ```bash
 composer update --with yiisoft/yii2:2.0.55
@@ -109,25 +108,30 @@ Use `22.0.x-dev` in place of `2.0.55` for the Yii 22 check. To generate a Clover
 composer tests -- --coverage-clover runtime/coverage.xml
 ```
 
-## OpenLDAP integration
+## OpenLDAP directories
 
-Install OpenLDAP server tools (`slapd` and `slapadd`) and OpenSSL, then run:
+The `openldap` group runs against real directories: login, distinct groups for the same username, multi-page
+synchronization, attribute mapping, single-value membership changes, read-only LDAP ACLs, service-credential handling
+and rejection of an untrusted certificate even when the process-wide TLS policy is permissive.
+
+Install the OpenLDAP server tools (`slapd` and `slapadd`) and OpenSSL. The launcher starts three temporary servers bound
+to loopback, generates a disposable CA and certificates, runs a command with the connection settings in its environment
+and cleans up on exit. It uses no existing directory or credentials. Run the whole suite with the directories available:
 
 ```bash
-bash tests/integration/run-openldap.sh
+bash tests/integration/run-openldap.sh composer tests
 ```
 
-The script creates two temporary servers bound to loopback, generates a disposable CA and certificates, and cleans up on
-exit. It verifies login, distinct groups for the same username, multi-page synchronization, attribute mapping,
-single-value membership changes, read-only LDAP ACLs, and rejection of an untrusted certificate even when the
-process-wide TLS policy is permissive. It uses no existing directory or credentials.
+Without a command it runs only the `openldap` group. With `--detach` it leaves the servers running and writes the
+settings to `GITHUB_ENV`, which is how the CI jobs share them with later steps.
 
-On systems that install OpenLDAP schemas outside `/etc/ldap/schema`, set `LDAP_SCHEMA_DIR`. If MDB is a shared module,
-set `LDAP_MODULE_DIR` to the OpenLDAP module directory. To use alternate binaries or ports, set `SLAPD_BIN`,
-`SLAPADD_BIN`, `LDAP_TEST_PORT_A` or `LDAP_TEST_PORT_B`. Set `LDAP_COVERAGE=1` when using a coverage driver.
+On systems that install OpenLDAP schemas outside `/etc/ldap/schema`, set `LDAP_SCHEMA_DIR`; Arch Linux uses
+`/etc/openldap/schema`. If MDB is a shared module, set `LDAP_MODULE_DIR` to the OpenLDAP module directory. To use
+alternate binaries or ports, set `SLAPD_BIN`, `SLAPADD_BIN`, `LDAP_TEST_PORT_A`, `LDAP_TEST_PORT_B` or
+`LDAP_TEST_PORT_C`.
 
-The hosted Ubuntu job allows the fixture directory in the packaged AppArmor profile when its local include is present.
-It does not disable the profile.
+On Ubuntu runners `tests/integration/install-openldap.sh` installs `slapd` and allows the fixture directory in the
+packaged AppArmor profile when its local include is present. It does not disable the profile.
 
 ## Deployment acceptance
 

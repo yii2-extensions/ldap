@@ -18,6 +18,7 @@ use function is_string;
 use const LDAP_OPT_NETWORK_TIMEOUT;
 use const LDAP_OPT_PROTOCOL_VERSION;
 use const LDAP_OPT_REFERRALS;
+use const LDAP_OPT_TIMEOUT;
 use const LDAP_OPT_X_TLS_DEMAND;
 use const LDAP_OPT_X_TLS_REQUIRE_CERT;
 
@@ -89,6 +90,7 @@ final class ServiceConnection extends Connection
                 && $ldap->connect($this->host, $port, LdapInterface::PROTOCOL)
                 && $ldap->setOption(LDAP_OPT_PROTOCOL_VERSION, 3)
                 && $ldap->setOption(LDAP_OPT_NETWORK_TIMEOUT, $configuration->get('timeout'))
+                && $ldap->setOption(LDAP_OPT_TIMEOUT, $configuration->get('timeout'))
                 && $ldap->setOption(LDAP_OPT_REFERRALS, 0)
                 && $ldap->setOption(LDAP_OPT_X_TLS_REQUIRE_CERT, LDAP_OPT_X_TLS_DEMAND)
                 && $ldap->startTLS()

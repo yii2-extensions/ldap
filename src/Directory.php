@@ -8,6 +8,7 @@ use Exception;
 use LdapRecord\{Connection,ConnectionManager, Container};
 use LdapRecord\Models\{ActiveDirectory, OpenLDAP};
 use SensitiveParameter;
+use Throwable;
 use yii\base\{Application, BaseObject, BootstrapInterface, InvalidConfigException};
 use yii2\extensions\ldap\exception\Message;
 
@@ -107,12 +108,25 @@ class Directory extends BaseObject implements BootstrapInterface
     /**
      * Closes this component's open LDAP handles without changing the registry.
      *
-     * Subsequent operations reconnect as the original configured service account.
+     * Subsequent operations reconnect as the original configured service account. Every handle is closed even if one
+     * of them fails; the first failure is then rethrown.
+     *
+     * @throws Throwable if a connection cannot be closed.
      */
     public function disconnect(): void
     {
+        $failure = null;
+
         foreach ($this->registered as $registration) {
-            $registration['connection']->disconnect();
+            try {
+                $registration['connection']->disconnect();
+            } catch (Throwable $exception) {
+                $failure ??= $exception;
+            }
+        }
+
+        if ($failure !== null) {
+            throw $failure;
         }
     }
 
@@ -187,7 +201,13 @@ class Directory extends BaseObject implements BootstrapInterface
 
         $connection = $registration['connection'];
 
-        if ($group->getConnection() !== $connection || $user->getConnection() !== $connection) {
+        $manager = Container::getInstance()->getConnectionManager();
+
+        if (
+            !$manager->hasConnection($name)
+            || $group->getConnection() !== $connection
+            || $user->getConnection() !== $connection
+        ) {
             throw new InvalidConfigException(
                 Message::MEMBERSHIP_MODELS_NOT_ON_WRITE_CONNECTION->getMessage(),
             );

@@ -8,6 +8,7 @@ use LdapRecord\Connection;
 use LdapRecord\LdapInterface;
 use LdapRecord\Testing\ConnectionFake;
 use LogicException;
+use Override;
 use SensitiveParameter;
 use yii2\extensions\ldap\Directory;
 
@@ -26,6 +27,7 @@ final class FixtureDirectory extends Directory
         return (new ConnectionFake(['base_dn' => $baseDn], $ldap))->shouldBeConnected();
     }
 
+    #[Override]
     protected function createConnection(#[SensitiveParameter] array $endpoint): Connection
     {
         return array_shift($this->fixtures) ?? throw new LogicException('Missing directory fixture.');

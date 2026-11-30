@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace yii2\extensions\ldap\tests;
 
-use LdapRecord\{Connection, Container, LdapInterface, LdapResultResponse};
+use LdapRecord\{Connection, Container, LdapInterface};
 use LdapRecord\Models\Model;
 use LdapRecord\Models\OpenLDAP\{Group, User};
 use LdapRecord\Models\ActiveDirectory;
@@ -18,8 +18,6 @@ use yii2\extensions\ldap\{Directory, ServiceConnection};
 use yii2\extensions\ldap\tests\provider\DirectoryProvider;
 use yii2\extensions\ldap\tests\Support\FixtureDirectory;
 
-use function str_contains;
-
 /**
  * Covers Yii bootstrap, named model queries, and opt-in direct membership writes.
  *
@@ -28,6 +26,59 @@ use function str_contains;
 final class DirectoryTest extends TestCase
 {
     private Container $original;
+
+    public function testDisconnectClosesEveryConnectionBeforeRethrowingTheFirstFailure(): void
+    {
+        $app = new Application(
+            [
+                'id' => 'ldap-test',
+                'basePath' => __DIR__,
+            ],
+        );
+
+        $failure = new RuntimeException('close failed');
+
+        $failing = $this->createMock(LdapInterface::class);
+
+        $failing
+            ->expects(self::once())
+            ->method('close')
+            ->willThrowException($failure);
+
+        $alsoFailing = $this->createMock(LdapInterface::class);
+
+        $alsoFailing
+            ->expects(self::once())
+            ->method('close')
+            ->willThrowException(new RuntimeException('second close failed'));
+
+        $directory = new FixtureDirectory(
+            [
+                'connections' => ['first' => self::endpoint(), 'second' => self::endpoint()],
+            ],
+        );
+
+        $directory->fixtures = [
+            FixtureDirectory::fixture($failing, 'dc=example'),
+            FixtureDirectory::fixture($alsoFailing, 'dc=example'),
+        ];
+
+        $directory->bootstrap($app);
+
+        try {
+            $directory->disconnect();
+
+            self::fail(
+                'The close failure should propagate.',
+            );
+        } catch (RuntimeException $exception) {
+            self::assertSame(
+                $failure,
+                $exception,
+                'Propagate the first close failure after closing the remaining connections.',
+            );
+        }
+    }
 
     public function testInvalidConfigurationDoesNotPublishEarlierEntries(): void
     {
@@ -229,6 +280,12 @@ final class DirectoryTest extends TestCase
                 ->addConnection(FixtureDirectory::fixture($ldap, 'dc=example'), 'writer');
         }
 
+        if ($case === 'removed') {
+            Container::getInstance()
+                ->getConnectionManager()
+                ->removeConnection('writer');
+        }
+
         $this->expectException(InvalidConfigException::class);
 
         $directory->setMembership($group, $user, true);
@@ -270,73 +327,6 @@ final class DirectoryTest extends TestCase
         $this->expectException(InvalidConfigException::class);
 
         $directory->bootstrap($app);
-    }
-
-    public function testSameUsernameResolvesOnSeparateDirectoriesWithDifferentGroups(): void
-    {
-        $app = new Application(
-            [
-                'id' => 'ldap-test',
-                'basePath' => __DIR__,
-            ],
-        );
-
-        $first = $this->modelDirectory('dc=first', 'cn=operators,dc=first');
-        $second = $this->modelDirectory('dc=second', 'cn=auditors,dc=second');
-
-        $directory = new FixtureDirectory(
-            [
-                'connections' => [
-                    'first' => self::endpoint(),
-                    'second' => self::endpoint(),
-                ],
-            ],
-        );
-
-        $directory->fixtures = [
-            FixtureDirectory::fixture($first, 'dc=first'),
-            FixtureDirectory::fixture($second, 'dc=second'),
-        ];
-
-        $directory->bootstrap($app);
-
-        $firstUser = User::on('first')
-            ->whereEquals('uid', 'alex')
-            ->firstOrFail();
-        $secondUser = User::on('second')
-            ->whereEquals('uid', 'alex')
-            ->firstOrFail();
-
-        self::assertInstanceOf(
-            User::class,
-            $firstUser,
-            'The first record must hydrate as a native OpenLDAP user.',
-        );
-        self::assertInstanceOf(
-            User::class,
-            $secondUser,
-            'The second record must hydrate as a native OpenLDAP user.',
-        );
-        self::assertSame(
-            'uid=alex,dc=first',
-            $firstUser->getDn(),
-            'Lookup should stay in the first directory.',
-        );
-        self::assertSame(
-            'uid=alex,dc=second',
-            $secondUser->getDn(),
-            'Lookup should stay in the second directory.',
-        );
-        self::assertSame(
-            ['cn=operators,dc=first'],
-            $firstUser->groups()->get()->modelDns()->all(),
-            'Groups should stay in the first directory.',
-        );
-        self::assertSame(
-            ['cn=auditors,dc=second'],
-            $secondUser->groups()->get()->modelDns()->all(),
-            'Groups should stay in the second directory.',
-        );
     }
 
     public function testSyncRequiresTheOriginalRegistryAndNotMerelyARegisteredConnection(): void
@@ -678,65 +668,6 @@ final class DirectoryTest extends TestCase
             'username' => 'cn=service,dc=example',
             'password' => 'fixture',
         ];
-    }
-
-    private function modelDirectory(string $baseDn, string $groupDn): LdapInterface
-    {
-        $ldap = self::createStub(LdapInterface::class);
-
-        $ldap
-            ->method('setOption')
-            ->willReturn(true);
-        $ldap
-            ->method('parseResult')
-            ->willReturn(new LdapResultResponse());
-        $ldap
-            ->method('search')
-            ->willReturnCallback(
-                static function (string $dn, string $filter) use ($baseDn, $groupDn): string {
-                    self::assertSame(
-                        $baseDn,
-                        $dn,
-                        'Queries must use the named directory base.',
-                    );
-
-                    if (str_contains($filter, '(uid=\61\6c\65\78)')) {
-                        return 'user';
-                    }
-
-                    self::assertStringContainsString(
-                        '(uniquemember=uid\3dalex\2c',
-                        $filter,
-                        'OpenLDAP membership should use uniqueMember.',
-                    );
-
-                    return $groupDn;
-                },
-            );
-        $ldap
-            ->method('getEntries')
-            ->willReturnCallback(
-                static fn(string $result): array => $result === 'user'
-                    ? [
-                        'count' => 1,
-                        [
-                            'dn' => "uid=alex,{$baseDn}",
-                            'uid' => ['count' => 1, 'alex'],
-                        ],
-                    ]
-                    : ['count' => 1,
-                        [
-                            'dn' => $result,
-                            'objectclass' => [
-                                'count' => 2,
-                                'top',
-                                'groupofuniquenames',
-                            ],
-                        ],
-                    ],
-            );
-
-        return $ldap;
     }
 
     private static function persisted(Model $model, string $name, string $dn): void
