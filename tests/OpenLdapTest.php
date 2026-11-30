@@ -8,7 +8,7 @@ use LdapRecord\Container;
 use LdapRecord\Exceptions\InsufficientAccessException;
 use LdapRecord\LdapResultResponse;
 use LdapRecord\Models\OpenLDAP;
-use PHPUnit\Framework\Attributes\{Group, RequiresEnvironmentVariable, TestWith};
+use PHPUnit\Framework\Attributes\{Group, TestWith};
 use PHPUnit\Framework\TestCase;
 use Yii;
 use yii\console\Application;
@@ -32,10 +32,9 @@ use const LDAP_OPT_X_TLS_REQUIRE_CERT;
  * Run through `tests/integration/run-openldap.sh`, which starts the directories; the tests are skipped without them.
  */
 #[Group('openldap')]
-#[RequiresEnvironmentVariable('LDAP_TEST_PORT_A')]
 final class OpenLdapTest extends TestCase
 {
-    private Container $original;
+    private Container|null $original = null;
 
     public function testIncompletePagedQueryFailsWithoutAnUpsert(): void
     {
@@ -474,6 +473,11 @@ final class OpenLdapTest extends TestCase
 
     protected function setUp(): void
     {
+        // Read with getenv(): `$_ENV` is empty when `variables_order` omits `E`, as on the CI runners.
+        if (getenv('LDAP_TEST_PORT_A') === false) {
+            self::markTestSkipped('Start the disposable directories with tests/integration/run-openldap.sh.');
+        }
+
         $this->original = Container::getInstance();
 
         Container::getNewInstance();
@@ -481,6 +485,10 @@ final class OpenLdapTest extends TestCase
 
     protected function tearDown(): void
     {
+        if ($this->original === null) {
+            return;
+        }
+
         Yii::$app->getErrorHandler()->unregister();
 
         Yii::$app = null;

@@ -15,6 +15,7 @@ use Yii;
 use yii\base\InvalidConfigException;
 use yii\console\Application;
 use yii2\extensions\ldap\{Directory, ServiceConnection};
+use yii2\extensions\ldap\exception\Message;
 use yii2\extensions\ldap\tests\provider\DirectoryProvider;
 use yii2\extensions\ldap\tests\Support\FixtureDirectory;
 
@@ -197,6 +198,27 @@ final class DirectoryTest extends TestCase
         $directory = new Directory(['connections' => [self::endpoint()]]);
 
         $this->expectException(InvalidConfigException::class);
+
+        $directory->bootstrap($app);
+    }
+
+    public function testRejectsEndpointSettingsThatAreNotAnArray(): void
+    {
+        $app = new Application(
+            [
+                'id' => 'ldap-test',
+                'basePath' => __DIR__,
+            ],
+        );
+
+        $directory = new Directory(
+            [
+                'connections' => ['people' => 'ldap://directory.test'],
+            ],
+        );
+
+        $this->expectException(InvalidConfigException::class);
+        $this->expectExceptionMessage(Message::ENDPOINT_MUST_BE_ARRAY->getMessage());
 
         $directory->bootstrap($app);
     }
