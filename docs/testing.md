@@ -58,7 +58,7 @@ composer check-dependencies
 ## Mutation testing (Infection)
 
 Run mutation testing through the launcher described under [OpenLDAP directories](#openldap-directories). Without the
-directories the `openldap` group is skipped and the code only it reaches is not mutated.
+directories the `openldap` group is skipped, some mutants survive and the thresholds are not met.
 
 ```bash
 bash tests/integration/run-openldap.sh composer mutation

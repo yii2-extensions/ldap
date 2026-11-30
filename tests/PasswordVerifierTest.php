@@ -14,6 +14,7 @@ use yii2\extensions\ldap\exception\Message;
 use yii2\extensions\ldap\tests\Support\RecordingVerifier;
 
 use const LDAP_CONTROL_PAGEDRESULTS;
+use const LDAP_CONTROL_VALUESRETURNFILTER;
 use const LDAP_OPT_NETWORK_TIMEOUT;
 use const LDAP_OPT_PROTOCOL_VERSION;
 use const LDAP_OPT_REFERRALS;
@@ -99,6 +100,29 @@ final class PasswordVerifierTest extends TestCase
                 [['oid' => LDAP_CONTROL_PAGEDRESULTS, 'value' => ['size' => 1]]],
             ),
             'Installed server controls should be reported as set.',
+        );
+    }
+
+    public function testNativeTransportFailsAServiceBindTheDirectoryNeverAnswers(): void
+    {
+        $this->expectException(DirectoryUnavailableException::class);
+
+        // Nothing listens on the loopback port, so the LDAP client cannot return a bind result.
+        self::secureLoopbackTransport()->bind('cn=reader,dc=example', 'password');
+    }
+
+    public function testNativeTransportRefusesServerControlsTheClientCannotInstall(): void
+    {
+        $connection = new DirectoryConnection();
+
+        $connection->connect('127.0.0.1', 1);
+
+        $this->expectException(DirectoryUnavailableException::class);
+
+        // A malformed filter makes the LDAP client reject the control without raising an error of its own.
+        @$connection->setOption(
+            LDAP_OPT_SERVER_CONTROLS,
+            [['oid' => LDAP_CONTROL_VALUESRETURNFILTER, 'value' => ['filter' => '(broken']]],
         );
     }
 
